@@ -1,12 +1,13 @@
 from setuptools import setup
 
 setup(
-    name='fourCoordTMCsMl',
+    name='fourcoordTMCs',
     version='1.0',
     description='Binary Geometry Classification and SSE prediction for four-coordinate TMCs',
     author='Jonas A. Oldensteadt',
     author_email='joldenstaedt@gmail.com',
     packages=['fcTMCml'],
+    setup_requires=["numpy"],
     install_requires=[
         'matplotlib==3.8.2',
         'networkx==3.2.1',
@@ -20,7 +21,7 @@ setup(
         'umap-learn==0.5.5',
         'tensorflow[and-cuda]',
         'hyperas==0.4.1',
-        'shap==0.51.0'
+        'shap==0.49.1'
 
     ],
     extras_require={
