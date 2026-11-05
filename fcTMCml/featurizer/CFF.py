@@ -52,7 +52,7 @@ class CrystalFieldFeatures():
         # define geometry based differential of quanta energy schemes
         self.geometry_diff_of_quanta_values = {
             "tetrahedral" : np.array([-2.67, -2.67, 1.78, 1.78, 1.78]),
-            "square planar" : np.array([-5.14, -5.14, -4.28, 2.28, 12.28])
+            "square planar" : np.array([-2.95, -2.95, -2.46, 1.31, 7.05])  # np.array([-5.14, -5.14, -4.28, 2.28, 12.28])
         }
 
     def calculate_enes(self, occ, dqs):

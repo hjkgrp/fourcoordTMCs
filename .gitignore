@@ -17,6 +17,7 @@ __pycache__/
 *.so
 
 _* 
+data/
 # Distribution / packaging
 .Python
 build/
