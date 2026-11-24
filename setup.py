@@ -15,16 +15,17 @@ setup(
         'pandas==2.1.4',
         'ase==3.22.1',
         'scipy==1.11.4',
-        'scikit_learn==1.3.2',
-        'imbalanced-learn==0.11.0',
+        'scikit_learn==1.5.2',
+        'imbalanced-learn==0.12.4',
         'hyperopt==0.2.7',
         'umap-learn==0.5.5',
-        'tensorflow[and-cuda]',
+        'tensorflow[and-cuda]; platform_system == "Linux"',
+        'tensorflow; platform_system != "Linux"',
         'hyperas==0.4.1',
         'shap==0.49.1'
 
     ],
     extras_require={
-        'bond_order_matrix_MCDL46_features': ['openbabel==3.0.0', 'pybel==0.15.5']
+        'bond_order_matrix_MCDL46_features': ['openbabel==3.1.1.1', 'pybel==0.15.5']
     }
 )

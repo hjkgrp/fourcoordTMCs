@@ -33,11 +33,11 @@ def test_get_classifier_features():
     else:
         assert len(features) == 32
     if openbabel_available():
-        assert np.all(np.array(features) - np.array([26, 3, 5.76, 1.21, 1.61, 2, 1, 7, 8, 17, 8, 0, -1, -1,
-                                                    0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 1, 3.11, 3.11]) < EPS)
+        assert np.allclose(np.array(features), np.array([26, 3, 5.76, 1.21, 1.61, 2, 0, 7, 8, 17, 8, 0, -1, -1,
+                                                         0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 1, 3.11, 3.11]), atol=EPS)
     else:
-        assert np.all(np.array(features) - np.array([26, 3, 5.76, 1.21, 1.61, 2, 1, 7, 8, 17, 8, 0, -1, -1,
-                                                    0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 3.11, 3.11]) < EPS)
+        assert np.allclose(np.array(features), np.array([26, 3, 5.76, 1.21, 1.61, 2, 0, 7, 8, 17, 8, 0, -1, -1,
+                                                         0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 3.11, 3.11]), atol=EPS)
 
 
 def test_get_regression_features():
@@ -49,11 +49,11 @@ def test_get_regression_features():
     else:
         assert len(features) == 30
     if openbabel_available():
-        assert np.all(np.array(features) - np.array([26, 3, 5.76, 1.21, 1.61, 7, 8, 17, 8, 0, -1, -1,
-                                                    0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 1, 3.11, 3.11]) < EPS)
+        assert np.allclose(np.array(features), np.array([26, 3, 5.76, 1.21, 1.61, 7, 8, 17, 8, 0, -1, -1,
+                                                         0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 1, 3.11, 3.11]), atol=EPS)
     else:
-        assert np.all(np.array(features) - np.array([26, 3, 5.76, 1.21, 1.61, 7, 8, 17, 8, 0, -1, -1,
-                                                    0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 3.11, 3.11]) < EPS)
+        assert np.allclose(np.array(features), np.array([26, 3, 5.76, 1.21, 1.61, 7, 8, 17, 8, 0, -1, -1,
+                                                         0, 0, -1, -2, 4, 1, 1, 1, 1, 2, 1, 8, 2, 2, 1, 2, 3.11, 3.11]), atol=EPS)
 
 
 def test_get_classifier_feature_names():
@@ -143,13 +143,13 @@ def test_get_electronegativity_diffs():
     mcdlf = MCDLF(get_dummy_graph(), 3, ["12crown4", "chloride", "fluoride", "pph3", "phosphine", "acac", "s2-"])
     en_diffs = mcdlf.get_electronegativity_diffs()
     print(en_diffs)
-    assert np.all(np.array(en_diffs) - np.array([1.21, 1.61, 1.33, 1.61]) < EPS)
+    assert np.allclose(np.array(en_diffs), np.array([1.21, 1.61, 1.33, 1.61]), atol=EPS)
 
 
 def test_get_electronegativity_features():
     mcdlf = MCDLF(get_dummy_graph(), 3, ["12crown4", "chloride", "fluoride", "pph3", "phosphine", "acac", "s2-"])
     en_features = mcdlf.get_electronegativity_features()
-    assert np.all(np.array(en_features) - np.array([5.76, 1.21, 1.61]) < EPS)
+    assert np.allclose(np.array(en_features), np.array([5.76, 1.21, 1.61]), atol=EPS)
 
 
 def test_get_coordinating_atom_numbers():

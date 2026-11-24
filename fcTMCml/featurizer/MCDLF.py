@@ -62,7 +62,8 @@ class MCDLF():
         if multiplicity:
             self.multiplicity = multiplicity
             # spin state one-hot encoding (LS: 0; HS: 1)
-            self.spin_state = 0 if multiplicity < 2 else 1
+            ls_multiplicity = {(27, 2): 2, (27, 3): 1, (24, 2): 1, (24, 3): 2, (26, 2): 1, (26, 3): 2, (25, 2): 2, (25, 3): 1, (28, 2): 1}
+            self.spin_state = 0 if multiplicity == ls_multiplicity[(self.metal_identity, oxidation_state)] else 1
         # ligand (related) features
         self.connection_atom_n = self.get_coordinating_atom_numbers()
         self.ligand_charge_n = self.get_ligand_charges()

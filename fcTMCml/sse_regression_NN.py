@@ -10,7 +10,7 @@ from numpy.random import default_rng
 
 from hyperopt import hp
 # uncomment for hyperparameter training
-# from hyperopt import tpe, fmin, Trials, space_eval, rand
+# from hyperopt import tpe, fmin, space_eval
 
 import os
 
@@ -18,13 +18,14 @@ from sklearn.model_selection import KFold
 
 import tensorflow.keras.backend as K
 
-from fcTMCml.constants import feature_target_dir
+from fcTMCml.constants import feature_target_dir, cache_dir
 from fcTMCml.tools import load_features, plot_learning_curve_NN, plot_parity_plot, make_dir
+from fcTMCml.feature_selection import select_features_permutation_importance
 
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import Dense, Dropout
-from tensorflow.keras.optimizers.legacy import Adam
+from tensorflow.keras.optimizers import Adam
 from tensorflow.keras.callbacks import EarlyStopping
 from tensorflow import keras
 from tensorflow.keras import initializers, regularizers
@@ -129,15 +130,16 @@ def r2_score(y_true, y_pred):
 
 def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
     # import data
-    regression_in_subdir = "regression_rff_selection/"
+    # regression_in_subdir = "regression_rff_selection/"
     # regression_in_subdir = "regression_raw/"
 
-    regression_targets, feature_dict, feature_names_dict = load_features(feature_target_dir, regression_in_subdir, "regression")
+    regression_targets, feature_dict, feature_names_dict, feature_groups_dict = load_features(feature_target_dir, "regression_raw/",
+                                                                                              "regression", load_groups=True)
 
     X = feature_dict[key]
     y_truth = regression_targets.reshape(-1, 1)
 
-    kf = KFold(n_splits=folds, shuffle=True, random_state=0)
+    kf = KFold(n_splits=folds, shuffle=True, random_state=128)
     kf.get_n_splits(X)
     mae_train_n = []
     mae_test_n = []
@@ -145,13 +147,20 @@ def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
     mse_test_n = []
     mape_train_n = []
     mape_test_n = []
+    r2_train_n = []
     r2_test_n = []
     y_truth_n = []
     y_predict_n = []
     y_data_set_index = []
-    for train_index, test_index in kf.split(X):
+    for k, (train_index, test_index) in enumerate(kf.split(X)):
         X_train, X_test = X[train_index], X[test_index]
         Y_train, Y_test = y_truth[train_index], y_truth[test_index]
+        *_, indices = select_features_permutation_importance(X_train, Y_train.ravel(),
+                                                             run_ident=f"{key}_fold_{k}", cache_dir=cache_dir,
+                                                             permutation_importance_subdir="regression_permutation_importances_mean/",
+                                                             feature_names=feature_names_dict[key], feature_groups=feature_groups_dict[key], init_run=False,
+                                                             maximum_retained_features=10)
+        X_train, X_test = X_train[:, indices], X_test[:, indices]
         scaler = StandardScaler()
         Y_train = scaler.fit_transform(Y_train)
         Y_test = scaler.transform(Y_test)
@@ -160,9 +169,10 @@ def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
         X_test = scaler_X.transform(X_test)
         tf.keras.utils.set_random_seed(random_seed)
         model = create_model(params)
-        es = EarlyStopping(monitor='val_loss', mode='auto', verbose=0, patience=patience)
+        X_training, X_validation, Y_training, Y_validation = train_test_split(X_train, Y_train, test_size=0.2, random_state=random_seed)
+        es = EarlyStopping(monitor='val_loss', mode='auto', verbose=0, patience=patience, restore_best_weights=True)
 
-        history = model.fit(X_train, Y_train, validation_data=(X_test, Y_test), epochs=150,
+        history = model.fit(X_training, Y_training, validation_data=(X_validation, Y_validation), epochs=150,
                             batch_size=params['batch_size'], verbose=0, callbacks=[es], shuffle=True)
         y_predict_n_curr = list(scaler.inverse_transform(model.predict(X_test, verbose=0)))
         y_predict_n_curr_train = list(scaler.inverse_transform(model.predict(X_train, verbose=0)))
@@ -182,6 +192,7 @@ def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
         mae_train = mean_absolute_error(y_truth_n_curr_train, y_predict_n_curr_train)
         mae_test = mean_absolute_error(y_truth_n_curr, y_predict_n_curr)
         r2_test = r2_sklearn(y_truth_n_curr, y_predict_n_curr)
+        r2_train = r2_sklearn(y_truth_n_curr_train, y_predict_n_curr_train)
         mape_train = mean_absolute_percentage_error(y_truth_n_curr_train, y_predict_n_curr_train)
         mape_test = mean_absolute_percentage_error(y_truth_n_curr, y_predict_n_curr)
         mse_train = mean_squared_error(y_truth_n_curr_train, y_predict_n_curr_train)
@@ -193,6 +204,7 @@ def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
         mse_train_n += [mse_train]
         mse_test_n += [mse_test]
         r2_test_n += [r2_test]
+        r2_train_n += [r2_train]
     y_pred_full = np.empty_like(y_truth)
     y_true_full = np.empty_like(y_truth)
 
@@ -203,8 +215,11 @@ def run_kfold(params, key: str = "RAC_cff_regression", folds=5, patience=20):
     y_predict_n = y_pred_full
     y_truth_n = y_true_full
 
+    stds = {"mae": np.std(mae_test_n), "rmse": np.std(np.sqrt(mse_test_n)), "r2": np.std(r2_test_n),
+            "mae_train": np.std(mae_train_n), "rmse_train": np.std(np.sqrt(mse_train_n)),
+            "r2_train": np.std(r2_train_n), "r2_train_mean": np.average(r2_train_n)}
     return np.average(mae_train_n), np.average(mae_test_n), np.average(mse_train_n), np.average(mse_test_n), np.average(r2_test_n), \
-        np.average(mape_train_n), np.average(mape_test_n), y_predict_n, y_truth_n
+        np.average(mape_train_n), np.average(mape_test_n), y_predict_n, y_truth_n, stds
 
 
 def objective_rac_cff(params):
@@ -251,8 +266,8 @@ if __name__ == "__main__":
     # best = fmin(fn=objective_rac_cff, space=space, algo=tpe.suggest, max_evals=100, show_progressbar=True, rstate=rng)
     # best_hp = space_eval(space, best)
     # print("Best hyperparameters:", best_hp)
-    best_hp = {'activation': 'leaky_relu', 'batch_size': 32, 'dropout': 0.03, 'hidden_units': (16, 16), 'l2_reg_1': 0.0001991825688908534,
-               'l2_reg_2': 0.00016125082525844049, 'learning_rate': 0.0016904927957746968}
+    best_hp = {'activation': 'leaky_relu', 'batch_size': 32, 'dropout': 0.09, 'hidden_units': (64, 64), 'l2_reg_1': 0.00011595695362040642,
+               'l2_reg_2': 0.013123104253762927, 'learning_rate': 0.0021010869018335786}
     history = training(best_hp, key="RAC_cff_regression", return_history=True)
     mae_train, mae_test = history.history["mae"][-1], history.history["val_mae"][-1]
     mse_train, mse_test = history.history["mse"][-1], history.history["val_mse"][-1]
@@ -266,9 +281,9 @@ if __name__ == "__main__":
     plot_learning_curve_NN(history.history["mae"], history.history["val_mae"], "results/learning_curves_regression/RAC_cff_regression_NN_mae.pdf")
     result_dict["RAC_cff_regression"] = {"mse": mse_test, "mse_train": mse_train, "mae": mae_test, "mae_train": mae_train,
                                          "mape": mape_test, "mape_train": mape_train, "r2": r2, "best_hp": best_hp}
-    mae_train, mae_test, mse_train, mse_test, r2, mape_train, mape_test, y_predict_n, y_truth_n = run_kfold(best_hp, key="RAC_cff_regression")
+    mae_train, mae_test, mse_train, mse_test, r2, mape_train, mape_test, y_predict_n, y_truth_n, stds = run_kfold(best_hp, key="RAC_cff_regression")
     result_dict["RAC_cff_regression_kfold"] = {"mse": mse_test, "mse_train": mse_train, "mae": mae_test, "mae_train": mae_train,
-                                               "mape": mape_test, "mape_train": mape_train, "r2": r2, "best_hp": best_hp}
+                                               "mape": mape_test, "mape_train": mape_train, "r2": r2, "stds": stds, "best_hp": best_hp}
     plot_parity_plot(y_predict_n=y_predict_n, y_truth_n=y_truth_n,
                      y_label=r"predicted $\Delta E_\mathsf{HS-LS}$ / kcal mol$^{-1}$",
                      x_label=r"calculated $\Delta E_\mathsf{HS-LS}$ / kcal mol$^{-1}$",
@@ -284,8 +299,8 @@ if __name__ == "__main__":
     # best = fmin(fn=objective_rac, space=space, algo=tpe.suggest, max_evals=100, show_progressbar=True, rstate=rng)
     # best_hp = space_eval(space, best)
     # print("Best hyperparameters:", best_hp)
-    best_hp = {'activation': 'leaky_relu', 'batch_size': 32, 'dropout': 0.19, 'hidden_units': (64, 64), 'l2_reg_1': 0.0005778946971508048,
-               'l2_reg_2': 0.0002453683368124187, 'learning_rate': 0.001563862198645924}
+    best_hp = {'activation': 'leaky_relu', 'batch_size': 32, 'dropout': 0.26, 'hidden_units': (256, 256), 'l2_reg_1': 9.296436806099009e-05,
+               'l2_reg_2': 0.044882354316428986, 'learning_rate': 0.0005368950264157877}
     history = training(best_hp, key="RAC_regression", return_history=True)
     mae_train, mae_test = history.history["mae"][-1], history.history["val_mae"][-1]
     mse_train, mse_test = history.history["mse"][-1], history.history["val_mse"][-1]
@@ -299,9 +314,9 @@ if __name__ == "__main__":
     plot_learning_curve_NN(history.history["mae"], history.history["val_mae"], "results/learning_curves_regression/RAC_regression_NN_mae.pdf")
     result_dict["RAC_regression"] = {"mse": mse_test, "mse_train": mse_train, "mae": mae_test, "mae_train": mae_train,
                                      "mape": mape_test, "mape_train": mape_train, "r2": r2, "best_hp": best_hp}
-    mae_train, mae_test, mse_train, mse_test, r2, mape_train, mape_test, y_predict_n, y_truth_n = run_kfold(best_hp, key="RAC_regression")
+    mae_train, mae_test, mse_train, mse_test, r2, mape_train, mape_test, y_predict_n, y_truth_n, stds = run_kfold(best_hp, key="RAC_regression")
     result_dict["RAC_regression_kfold"] = {"mse": mse_test, "mse_train": mse_train, "mae": mae_test, "mae_train": mae_train,
-                                           "mape": mape_test, "mape_train": mape_train, "r2": r2, "best_hp": best_hp}
+                                           "mape": mape_test, "mape_train": mape_train, "r2": r2, "stds": stds, "best_hp": best_hp}
     plot_parity_plot(y_predict_n=y_predict_n, y_truth_n=y_truth_n,
                      y_label=r"predicted $\Delta E_\mathsf{HS-LS}$ / kcal mol$^{-1}$",
                      x_label=r"calculated $\Delta E_\mathsf{HS-LS}$ / kcal mol$^{-1}$",
@@ -315,13 +330,17 @@ if __name__ == "__main__":
 
     print(result_dict)
 
-print("Feature Set, MAPE, MAPE_train, MAE, MAE_train, R2, MSE, MSE_train")
-for key in result_dict:
-    print(" ".join(key.split("_")), ' ,',
-          np.round(result_dict[key]['mape'], 3), ' ,',
-          np.round(result_dict[key]['mape_train'], 3), ' ,',
-          np.round(result_dict[key]['mae'], 3), ' ,',
-          np.round(result_dict[key]['mae_train'], 3), ' ,',
-          np.round(result_dict[key]['r2'], 3), ' ,',
-          np.round(np.sqrt(result_dict[key]['mse']), 3), ' ,',
-          np.round(np.sqrt(result_dict[key]['mse_train']), 3), ' ,')
+    header = f"{'Feature set':<14} {'Model':<6} {'MAE':>15} {'RMSE':>15} {'R2':>15} {'Train MAE':>15} {'Train RMSE':>15} {'Train R2':>15}"
+    print("\nNested 5-fold CV (mean pm std over folds), kcal/mol")
+    print(header)
+    print("-" * len(header))
+    for key, res in result_dict.items():
+        if not key.endswith("_kfold"):
+            continue
+        feature_set = key.replace("_regression_kfold", "").replace("_cff", " + CFF").replace("RAC", "RACs")
+        s = res["stds"]
+        print(rf"{feature_set:<14} {'NN':<6} {res['mae']:>8.2f} $\pm$ {s['mae']:.2f} "
+              rf"{np.sqrt(res['mse']):>8.2f} $\pm$ {s['rmse']:.2f} {res['r2']:>8.2f} $\pm$ {s['r2']:.2f} "
+              rf"{res['mae_train']:>8.2f} $\pm$ {s['mae_train']:.2f} "
+              rf"{np.sqrt(res['mse_train']):>8.2f} $\pm$ {s['rmse_train']:.2f} "
+              rf"{s['r2_train_mean']:>8.2f} $\pm$ {s['r2_train']:.2f}")

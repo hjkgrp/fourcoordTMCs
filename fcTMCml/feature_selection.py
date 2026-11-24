@@ -43,7 +43,7 @@ def run_rf(X: np.array, y: np.array) -> RandomForestRegressor:
     # RFC
     print("\n RFC")
     model = RandomForestRegressor(n_estimators=1000, criterion='squared_error', min_samples_leaf=1, max_leaf_nodes=None, bootstrap=True, oob_score=True,
-                                  random_state=128, ccp_alpha=0.0, max_samples=None)
+                                  random_state=128, ccp_alpha=0.0, max_samples=None, n_jobs=-1)
     model.fit(X, y)
     return model
 
@@ -87,7 +87,7 @@ def select_features_permutation_importance(A: np.array, y_truth: np.array, run_i
 
     if init_run:
         model = run_rf(A, y_truth.flatten())
-        result = permutation_importance(model, A, y_truth.flatten(), n_repeats=50, random_state=128)
+        result = permutation_importance(model, A, y_truth.flatten(), n_repeats=50, random_state=128, n_jobs=-1)
         np.save(cache_dir + permutation_importance_subdir + run_ident + ".npy", result.importances_mean)
 
     result_importances_mean = np.load(cache_dir + permutation_importance_subdir + run_ident + ".npy")
@@ -118,178 +118,171 @@ def select_features_permutation_importance(A: np.array, y_truth: np.array, run_i
     selected_features = A.T[selected_feature_indices].T
     selected_feature_importances = np.array(result_importances_mean[selected_feature_indices])
     print("retained ", selected_features.shape[1], " features")
-    return selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances
-
-##################
-# Classification #
-##################
+    return selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances, selected_feature_indices
 
 
-# set up folder structure classification
-classification_permutation_importances_cache_subdir = "classification_permutation_importances_mean/"
+if __name__ == "__main__":
+    ##################
+    # Classification #
+    ##################
 
-make_dir(cache_dir)
-make_dir(cache_dir + classification_permutation_importances_cache_subdir)
+    # set up folder structure classification
+    classification_permutation_importances_cache_subdir = "classification_permutation_importances_mean/"
 
-classification_in_subdir = "classification_balanced/"
+    make_dir(cache_dir)
+    make_dir(cache_dir + classification_permutation_importances_cache_subdir)
 
-classification_out_subdir = "classification_rff_selection/"
+    classification_in_subdir = "classification_balanced/"
 
-pca_subdir = "pca/"
-tsne_subdir = "tsne/"
-umap_subdir = "umap/"
+    classification_out_subdir = "classification_rff_selection/"
 
-make_dir(feature_target_dir + classification_out_subdir)
-make_dir(feature_target_dir + classification_out_subdir + pca_subdir)
-make_dir(feature_target_dir + classification_out_subdir + tsne_subdir)
-make_dir(feature_target_dir + classification_out_subdir + umap_subdir)
+    pca_subdir = "pca/"
+    tsne_subdir = "tsne/"
+    umap_subdir = "umap/"
 
-# load features
-classification_targets, feature_dict, feature_names_dict, feature_groups_dict = load_features(feature_target_dir, classification_in_subdir,
-                                                                                              "classification", load_groups=True)
+    make_dir(feature_target_dir + classification_out_subdir)
+    make_dir(feature_target_dir + classification_out_subdir + pca_subdir)
+    make_dir(feature_target_dir + classification_out_subdir + tsne_subdir)
+    make_dir(feature_target_dir + classification_out_subdir + umap_subdir)
 
-# loop over all feature sets
-# 1. pre feature selection PCA
-# 2. feature selection
-# 3. post feature selection PCA
+    # load features
+    classification_targets, feature_dict, feature_names_dict, feature_groups_dict = load_features(feature_target_dir, classification_in_subdir,
+                                                                                                  "classification", load_groups=True)
+    # real (non-oversampled) structures for the t-SNE plots
+    raw_classification_targets, raw_feature_dict, *_ = load_features(feature_target_dir, "classification_raw/", "classification")
+    raw_colors = np.where(raw_classification_targets == 0, "dodgerblue", "tab:orange")
 
-for run_ident in feature_dict:
-    features = feature_dict[run_ident]
-    feature_names = feature_names_dict[run_ident]
-    feature_groups = feature_groups_dict[run_ident]
-    # principalComponents, explained_variance = get_pca(features=features)
-    tsne_embedding = get_tsne(features=features)
-    # umap_embedding = get_umap(features=features)
-    plot_tsne(tsne_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-              feature_target_dir + classification_out_subdir + tsne_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
-    # plot_umap(umap_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-    #           feature_target_dir + classification_out_subdir + umap_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
-    # plot_pca(principalComponents, explained_variance, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-    #          feature_target_dir + classification_out_subdir + pca_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
-    mask = classification_targets == 0
-    print(run_ident, " before selection:")
-    print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
-    print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
+    # loop over all feature sets
+    # 1. pre feature selection PCA
+    # 2. feature selection
+    # 3. post feature selection PCA
 
-    selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances = \
-        select_features_permutation_importance(features, classification_targets,
-                                               feature_names=feature_names,
-                                               feature_groups=feature_groups,
-                                               run_ident=run_ident,
-                                               cache_dir=cache_dir,
-                                               permutation_importance_subdir=classification_permutation_importances_cache_subdir,
-                                               init_run=False,
-                                               maximum_retained_features=10)
-    print(selected_feature_names)
+    for run_ident in feature_dict:
+        features = feature_dict[run_ident]
+        feature_names = feature_names_dict[run_ident]
+        feature_groups = feature_groups_dict[run_ident]
+        # principalComponents, explained_variance = get_pca(features=features)
+        tsne_embedding = get_tsne(features=raw_feature_dict[run_ident])
+        # umap_embedding = get_umap(features=features)
+        plot_tsne(tsne_embedding, raw_colors,
+                  feature_target_dir + classification_out_subdir + tsne_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
+        # plot_umap(umap_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
+        #           feature_target_dir + classification_out_subdir + umap_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
+        # plot_pca(principalComponents, explained_variance, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
+        #          feature_target_dir + classification_out_subdir + pca_subdir + run_ident + "_before_RF", legends=["THD", "SQP"])
+        selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances, selected_indices = \
+            select_features_permutation_importance(features, classification_targets,
+                                                   feature_names=feature_names,
+                                                   feature_groups=feature_groups,
+                                                   run_ident=run_ident,
+                                                   cache_dir=cache_dir,
+                                                   permutation_importance_subdir=classification_permutation_importances_cache_subdir,
+                                                   init_run=True,
+                                                   maximum_retained_features=10)
+        print(selected_feature_names)
 
-    # principalComponents, explained_variance = get_pca(features=selected_features)
-    tsne_embedding = get_tsne(features=selected_features)
-    # umap_embedding = get_umap(features=selected_features)
-    plot_tsne(tsne_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-              feature_target_dir + classification_out_subdir + tsne_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
-    # plot_umap(umap_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-    #           feature_target_dir + classification_out_subdir + umap_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
-    # plot_pca(principalComponents, explained_variance, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
-    #          feature_target_dir + classification_out_subdir + pca_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
+        # principalComponents, explained_variance = get_pca(features=selected_features)
+        tsne_embedding = get_tsne(features=raw_feature_dict[run_ident][:, selected_indices])
+        # umap_embedding = get_umap(features=selected_features)
+        plot_tsne(tsne_embedding, raw_colors,
+                  feature_target_dir + classification_out_subdir + tsne_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
+        # plot_umap(umap_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
+        #           feature_target_dir + classification_out_subdir + umap_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
+        # plot_pca(principalComponents, explained_variance, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
+        #          feature_target_dir + classification_out_subdir + pca_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
 
-    print(run_ident, " after selection:")
-    print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
-    print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
+        np.save(feature_target_dir + classification_out_subdir + f"{run_ident}.npy", selected_features)
+        np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_names.npy", selected_feature_names)
+        np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_groups.npy", selected_feature_groups)
+        np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_importances.npy", selected_feature_importances)
+        np.save(feature_target_dir + classification_out_subdir + "classification_targets.npy", classification_targets)
 
-    np.save(feature_target_dir + classification_out_subdir + f"{run_ident}.npy", selected_features)
-    np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_names.npy", selected_feature_names)
-    np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_groups.npy", selected_feature_groups)
-    np.save(feature_target_dir + classification_out_subdir + f"{run_ident}_importances.npy", selected_feature_importances)
-    np.save(feature_target_dir + classification_out_subdir + "classification_targets.npy", classification_targets)
+    ##############
+    # Regression #
+    ##############
 
-##############
-# Regression #
-##############
+    # set up folder structure regression
+    regression_permutation_importances_cache_subdir = "regression_permutation_importances_mean/"
 
-# set up folder structure regression
-regression_permutation_importances_cache_subdir = "regression_permutation_importances_mean/"
+    make_dir(cache_dir)
+    make_dir(cache_dir + regression_permutation_importances_cache_subdir)
 
-make_dir(cache_dir)
-make_dir(cache_dir + regression_permutation_importances_cache_subdir)
+    regression_in_subdir = "regression_raw/"
 
-regression_in_subdir = "regression_raw/"
+    regression_out_subdir = "regression_rff_selection/"
 
-regression_out_subdir = "regression_rff_selection/"
+    pca_subdir = "pca/"
+    tsne_subdir = "tsne/"
+    umap_subdir = "umap/"
 
-pca_subdir = "pca/"
-tsne_subdir = "tsne/"
-umap_subdir = "umap/"
+    make_dir(feature_target_dir + regression_out_subdir)
 
+    make_dir(feature_target_dir + regression_out_subdir)
+    make_dir(feature_target_dir + regression_out_subdir + pca_subdir)
+    make_dir(feature_target_dir + regression_out_subdir + tsne_subdir)
+    make_dir(feature_target_dir + regression_out_subdir + umap_subdir)
 
-make_dir(feature_target_dir + regression_out_subdir)
+    # load features
+    regression_targets, feature_dict, feature_names_dict, feature_groups_dict = load_features(feature_target_dir, regression_in_subdir,
+                                                                                              "regression", load_groups=True)
 
-make_dir(feature_target_dir + regression_out_subdir)
-make_dir(feature_target_dir + regression_out_subdir + pca_subdir)
-make_dir(feature_target_dir + regression_out_subdir + tsne_subdir)
-make_dir(feature_target_dir + regression_out_subdir + umap_subdir)
+    # loop over all feature sets
+    # 1. pre feature selection PCA
+    # 2. feature selection
+    # 3. post feature selection PCA
 
+    for run_ident in feature_dict:
+        features = feature_dict[run_ident]
+        feature_names = feature_names_dict[run_ident]
+        feature_groups = feature_groups_dict[run_ident]
 
-# load features
-regression_targets, feature_dict, feature_names_dict, feature_groups_dict = load_features(feature_target_dir, regression_in_subdir,
-                                                                                          "regression", load_groups=True)
+        # principalComponents, explained_variance = get_pca(features=features)
+        tsne_embedding = get_tsne(features=features)
+        # umap_embedding = get_umap(features=features)
 
-# loop over all feature sets
-# 1. pre feature selection PCA
-# 2. feature selection
-# 3. post feature selection PCA
+        # define colormap for SSE coloring
+        cmap = cm.winter
+        norm = colors.Normalize(vmin=np.min(regression_targets), vmax=np.max(regression_targets))
+        sm = [cm.ScalarMappable(cmap=cmap, norm=norm), "SSE"]
 
-for run_ident in feature_dict:
-    features = feature_dict[run_ident]
-    feature_names = feature_names_dict[run_ident]
-    feature_groups = feature_groups_dict[run_ident]
+        print(cmap(norm(regression_targets)))
+        plot_tsne(tsne_embedding, cmap(norm(regression_targets)),
+                  feature_target_dir + regression_out_subdir + tsne_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
+        # plot_umap(umap_embedding, cmap(norm(regression_targets)),
+        #           feature_target_dir + regression_out_subdir + umap_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
+        # plot_pca(principalComponents, explained_variance, cmap(norm(regression_targets)),
+        #          feature_target_dir + regression_out_subdir + pca_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
 
-    # principalComponents, explained_variance = get_pca(features=features)
-    tsne_embedding = get_tsne(features=features)
-    # umap_embedding = get_umap(features=features)
+        mask = regression_targets < np.median(regression_targets)
+        print(mask.shape)
+        print(regression_targets.shape)
+        print(run_ident, " before selection:")
+        print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
+        print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
 
-    # define colormap for SSE coloring
-    cmap = cm.winter
-    norm = colors.Normalize(vmin=np.min(regression_targets), vmax=np.max(regression_targets))
-    sm = [cm.ScalarMappable(cmap=cmap, norm=norm), "SSE"]
+        selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances, _ = \
+            select_features_permutation_importance(features, regression_targets, feature_names=feature_names,
+                                                   feature_groups=feature_groups, run_ident=run_ident,
+                                                   cache_dir=cache_dir, permutation_importance_subdir=regression_permutation_importances_cache_subdir,
+                                                   init_run=True, maximum_retained_features=10)
+        print(selected_feature_names)
 
-    print(cmap(norm(regression_targets)))
-    plot_tsne(tsne_embedding, cmap(norm(regression_targets)),
-              feature_target_dir + regression_out_subdir + tsne_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
-    # plot_umap(umap_embedding, cmap(norm(regression_targets)),
-    #           feature_target_dir + regression_out_subdir + umap_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
-    # plot_pca(principalComponents, explained_variance, cmap(norm(regression_targets)),
-    #          feature_target_dir + regression_out_subdir + pca_subdir + run_ident + "_before_RF", mapper=sm, classification=False)
+        # principalComponents, explained_variance = get_pca(features=selected_features)
+        tsne_embedding = get_tsne(features=selected_features)
+        # umap_embedding = get_umap(features=selected_features)
+        plot_tsne(tsne_embedding, cmap(norm(regression_targets)),
+                  feature_target_dir + regression_out_subdir + tsne_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
+        # plot_umap(umap_embedding, cmap(norm(regression_targets)),
+        #           feature_target_dir + regression_out_subdir + umap_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
+        # plot_pca(principalComponents, explained_variance, cmap(norm(regression_targets)),
+        #          feature_target_dir + regression_out_subdir + pca_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
 
-    mask = regression_targets < np.median(regression_targets)
-    print(mask.shape)
-    print(regression_targets.shape)
-    print(run_ident, " before selection:")
-    print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
-    print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
+        print(run_ident, " after selection:")
+        print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
+        print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
 
-    selected_features, selected_feature_names, selected_feature_groups, selected_feature_importances = \
-        select_features_permutation_importance(features, regression_targets, feature_names=feature_names,
-                                               feature_groups=feature_groups, run_ident=run_ident,
-                                               cache_dir=cache_dir, permutation_importance_subdir=regression_permutation_importances_cache_subdir,
-                                               init_run=False, maximum_retained_features=10)
-    print(selected_feature_names)
-
-    # principalComponents, explained_variance = get_pca(features=selected_features)
-    tsne_embedding = get_tsne(features=selected_features)
-    # umap_embedding = get_umap(features=selected_features)
-    plot_tsne(tsne_embedding, cmap(norm(regression_targets)),
-              feature_target_dir + regression_out_subdir + tsne_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
-    # plot_umap(umap_embedding, cmap(norm(regression_targets)),
-    #           feature_target_dir + regression_out_subdir + umap_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
-    # plot_pca(principalComponents, explained_variance, cmap(norm(regression_targets)),
-    #          feature_target_dir + regression_out_subdir + pca_subdir + run_ident + "_after_RF", mapper=sm, classification=False)
-
-    print(run_ident, " after selection:")
-    print("Mahalanobis Dist: ", mahalanobis_dist(tsne_embedding[mask], tsne_embedding[~mask]))
-    print("Wasserstein Dist: ", wasserstein_dist(tsne_embedding[mask], tsne_embedding[~mask]))
-
-    np.save(feature_target_dir + regression_out_subdir + f"{run_ident}.npy", selected_features)
-    np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_names.npy", selected_feature_names)
-    np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_groups.npy", selected_feature_groups)
-    np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_importances.npy", selected_feature_importances)
-    np.save(feature_target_dir + regression_out_subdir + "regression_targets.npy", regression_targets)
+        np.save(feature_target_dir + regression_out_subdir + f"{run_ident}.npy", selected_features)
+        np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_names.npy", selected_feature_names)
+        np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_groups.npy", selected_feature_groups)
+        np.save(feature_target_dir + regression_out_subdir + f"{run_ident}_importances.npy", selected_feature_importances)
+        np.save(feature_target_dir + regression_out_subdir + "regression_targets.npy", regression_targets)

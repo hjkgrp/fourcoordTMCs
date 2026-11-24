@@ -13,23 +13,15 @@ classification_in_subdir = "classification_rff_selection/"
 classification_targets, feature_dict, feature_names_dict, feature_importances_dict = load_features(feature_target_dir, classification_in_subdir,
                                                                                                    "classification", load_importances=True)
 
-# define TeX style identifier for plots
-replacements = [
-               ['CA', 'I(M)', 'L#A', 'LC', 'Ox', 'S', 'TK', r'max($\chi$)',
-                r'min($\chi$)', r'sum($\chi$)'],
-               ['CA', 'I(M)', 'L#A', 'LC', 'Ox', 'S', 'TK', r'$\Delta E$', r'max($\chi$)',
-                r'sum($\chi$)'],
-               [r'$^\mathrm{lc}_\mathrm{ax}\chi_{3}^D$', r'$^\mathrm{all}_\mathrm{all}Z_{1}^D$',
-                r'$^\mathrm{mc}_\mathrm{all}\chi_{1}^D$', 'Ox', r'$^\mathrm{f}_\mathrm{ax}S_{1}$',
-                r'$^\mathrm{lc}_\mathrm{ax}Z_{2}$', r'$^\mathrm{mc}_\mathrm{all}S_{0}$',
-                r'$^\mathrm{mc}_\mathrm{all}Z_{0}$', r'$^\mathrm{mc}_\mathrm{all}\chi_{0}$',
-                r'$^\mathrm{mc}_\mathrm{all}\chi_{2}$'],
-               [r'$^\mathrm{lc}_\mathrm{ax}\chi_{3}^D$', r'$^\mathrm{all}_\mathrm{all}Z_{1}^D$',
-                'Ox', r'$\Delta E$', r'$^\mathrm{f}_\mathrm{ax}\chi_{0}$',
-                r'$^\mathrm{lc}_\mathrm{ax}Z_{2}$', r'$^\mathrm{mc}_\mathrm{all}S_{0}$',
-                r'$^\mathrm{mc}_\mathrm{all}Z_{1}$', r'$^\mathrm{mc}_\mathrm{all}\chi_{1}$',
-                r'$^\mathrm{mc}_\mathrm{all}\chi_{2}$'],
-]
+
+def tex_labels(name: str):
+    """define TeX style identifier for plots and return tech labels from code internal names"""
+    if "-" not in name:
+        return r"$\Delta E$" if name == "delE" else name
+    start, prop, depth, scope = name.split("-")
+    diff = "^D" if start.startswith("D_") else ""
+    prop = r"\chi" if prop == "chi" else prop
+    return rf"$^\mathrm{{{start.replace('D_', '')}}}_\mathrm{{{scope}}}{prop}_{{{depth}}}{diff}$"
 
 
 for i, run_ident in enumerate(feature_importances_dict):
@@ -61,11 +53,11 @@ for i, run_ident in enumerate(feature_importances_dict):
         values=grouped_df_expl.values,
         base_values=diff_explanation.base_values,
         data=grouped_df_data.values,
-        feature_names=replacements[i]
+        feature_names=[tex_labels(n) for n in grouped_df_data.columns]
     )
     shap.plots.beeswarm(grouped_expl, show=False, max_display=20)
     ax = plt.gca()
-    ax.set_xlabel("SHAP value difference (tetrahedral vs. square planar)", fontsize=16)
+    ax.set_xlabel("SHAP value difference (square planar vs. tetrahedral)", fontsize=16)
     ax.tick_params(axis='both', labelsize=16, direction='in')
     ax.set_xlim(-1.15, 1.15)
     cbar = plt.gcf().axes[-1]

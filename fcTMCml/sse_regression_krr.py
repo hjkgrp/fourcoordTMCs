@@ -14,11 +14,12 @@ from hyperopt import hp, tpe, fmin, Trials, space_eval
 from functools import partial
 
 
-from fcTMCml.constants import feature_target_dir
-from fcTMCml.tools import load_features
+from fcTMCml.constants import feature_target_dir, cache_dir
+from fcTMCml.tools import load_features, make_dir
+from fcTMCml.feature_selection import select_features_permutation_importance
 
 
-def k_folds(clf, X, y, return_clf=False):
+def k_folds(clf, X, y, return_clf=False, feature_names=None, feature_groups=None, run_ident=""):
     kf = KFold(n_splits=5, shuffle=True, random_state=128)
     kf.get_n_splits(X)
     mse_n = []
@@ -26,9 +27,17 @@ def k_folds(clf, X, y, return_clf=False):
     mae_n = []
     mae_n_train = []
     r2_n = []
-    for train_index, test_index in kf.split(X):
+    r2_n_train = []
+    for k, (train_index, test_index) in enumerate(kf.split(X)):
         X_train, X_test = X[train_index], X[test_index]
         y_train, y_test = y[train_index], y[test_index]
+        *_, indices = select_features_permutation_importance(
+            X_train, y_train, run_ident=f"{run_ident}_fold_{k}", cache_dir=cache_dir,
+            permutation_importance_subdir="regression_permutation_importances_mean/",
+            feature_names=feature_names, feature_groups=feature_groups, init_run=True,
+            maximum_retained_features=10
+        )
+        X_train, X_test = X_train[:, indices], X_test[:, indices]
         clf.fit(X_train, y_train)
         pred = clf.predict(X_test).reshape(-1, 1)
         pred_train = clf.predict(X_train).reshape(-1, 1)
@@ -36,15 +45,20 @@ def k_folds(clf, X, y, return_clf=False):
         mse_train = metrics.mean_squared_error(y_train, pred_train)
         mae = metrics.mean_absolute_error(y_test, pred)
         mae_train = metrics.mean_absolute_error(y_train, pred_train)
+        r2_train = metrics.r2_score(y_train, pred_train)
         r2 = metrics.r2_score(y_test, pred)
         mse_n += [mse]
         mse_n_train += [mse_train]
         mae_n += [mae]
         mae_n_train += [mae_train]
         r2_n += [r2]
+        r2_n_train += [r2_train]
+    stds = {"mae": np.std(mae_n), "rmse": np.std(np.sqrt(mse_n)), "r2": np.std(r2_n),
+            "mae_train": np.std(mae_n_train), "rmse_train": np.std(np.sqrt(mse_n_train)),
+            "r2_train": np.std(r2_n_train), "r2_train_mean": np.average(r2_n_train)}
     if return_clf:
-        return np.average(mse_n), np.average(mae_n), np.average(r2_n), np.average(mse_train), np.average(mae_n_train), clf
-    return np.average(mse_n), np.average(mae_n), np.average(r2_n), np.average(mse_train), np.average(mae_n_train)
+        return np.average(mse_n), np.average(mae_n), np.average(r2_n), np.average(mse_n_train), np.average(mae_n_train), stds, clf
+    return np.average(mse_n), np.average(mae_n), np.average(r2_n), np.average(mse_n_train), np.average(mae_n_train), stds
 
 
 def train_krr_hyperopt(hyperparams, X_train, X_val, y_train, y_val, return_model=False) -> float:
@@ -151,6 +165,10 @@ regression_in_subdir = "regression_rff_selection/"
 
 regression_targets, feature_dict, feature_names_dict = load_features(feature_target_dir, regression_in_subdir, "regression")
 
+make_dir(cache_dir + "regression_permutation_importances_mean/")
+raw_regression_targets, raw_feature_dict, raw_feature_names_dict, raw_feature_groups_dict = load_features(feature_target_dir, "regression_raw/", "regression",
+                                                                                                          load_groups=True)
+
 
 #######
 # KRR #
@@ -170,29 +188,24 @@ for run_ident in feature_dict:
     hyperparams = space_eval(space, best_hyperparams)
     print(hyperparams)
     clf = KernelRidge(**hyperparams)
-    mse, mae, r2, mse_train, mae_train, clf = k_folds(clf, X, y_truth.ravel(), True)
+    mse, mae, r2, mse_train, mae_train, stds, clf = k_folds(clf, raw_feature_dict[run_ident], raw_regression_targets, True,
+                                                            feature_names=raw_feature_names_dict[run_ident],
+                                                            feature_groups=raw_feature_groups_dict[run_ident], run_ident=run_ident)
 
     print(run_ident + " KRR (TPE): ", np.round(mae, 3), np.round(mae_train, 3), np.round(mse, 2), np.round(mse_train, 2), np.round(r2, 2))
 
-    acc_dict[run_ident + " KRR (TPE): "] = {"mse": mse, "mse_train": mse_train, "mae": mae, "mae_train": mae_train, "r2": r2}
+    acc_dict[run_ident + " KRR (TPE): "] = {"mse": mse, "mse_train": mse_train, "mae": mae, "mae_train": mae_train, "r2": r2, "stds": stds}
 
 
-print("Feature Set, ML Model, MAE, MAE_train, R2, MSE (K-Fold), MSE_train")
-for key in acc_dict:
-    print(", ".join(key.split(" ")[:-2]), ' ,',
-          np.round(acc_dict[key]['mae'], 3), ' ,',
-          np.round(acc_dict[key]['mae_train'], 3), ' ,',
-          np.round(acc_dict[key]['r2'], 3), ' ,',
-          np.round(acc_dict[key]['mse'], 3), ' ,',
-          np.round(acc_dict[key]['mse_train'], 3), ' ,')
-
-# TeX table format output
-# print("")
-# for key in acc_dict:
-#     print(" ".join(key.split("_")), ' ,',
-#           np.round(acc_dict[key]['mae_train'], 3), ' &',
-#           np.round(np.sqrt(acc_dict[key]['mse_train']), 3), ' &',
-#           np.round(acc_dict[key]['mae'], 3), ' &',
-#           np.round(np.sqrt(acc_dict[key]['mse']), 3), ' &',
-#           np.round(acc_dict[key]['r2'], 3)
-#           )
+header = f"{'Feature set':<14} {'Model':<6} {'MAE':>15} {'RMSE':>15} {'R2':>15} {'Train MAE':>15} {'Train RMSE':>15} {'Train R2':>15}"
+print("\nNested 5-fold CV (mean pm std over folds), kcal/mol")
+print(header)
+print("-" * len(header))
+for key, res in acc_dict.items():
+    feature_set = key.split(" ")[0].replace("_regression", "").replace("_cff", " + CFF").replace("RAC", "RACs")
+    s = res["stds"]
+    print(rf"{feature_set:<14} {'KRR':<6} {res['mae']:>8.2f} $\pm$ {s['mae']:.2f} "
+          rf"{np.sqrt(res['mse']):>8.2f} $\pm$ {s['rmse']:.2f} {res['r2']:>8.2f} $\pm$ {s['r2']:.2f} "
+          rf"{res['mae_train']:>8.2f} $\pm$ {s['mae_train']:.2f} "
+          rf"{np.sqrt(res['mse_train']):>8.2f} $\pm$ {s['rmse_train']:.2f} "
+          rf"{s['r2_train_mean']:>8.2f} $\pm$ {s['r2_train']:.2f}")
