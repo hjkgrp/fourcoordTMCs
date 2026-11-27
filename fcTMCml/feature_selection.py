@@ -177,14 +177,14 @@ if __name__ == "__main__":
                                                    run_ident=run_ident,
                                                    cache_dir=cache_dir,
                                                    permutation_importance_subdir=classification_permutation_importances_cache_subdir,
-                                                   init_run=True,
+                                                   init_run=False,
                                                    maximum_retained_features=10)
         print(selected_feature_names)
 
         # principalComponents, explained_variance = get_pca(features=selected_features)
-        tsne_embedding = get_tsne(features=raw_feature_dict[run_ident][:, selected_indices])
+        tsne_embedding = get_tsne(features=selected_features)
         # umap_embedding = get_umap(features=selected_features)
-        plot_tsne(tsne_embedding, raw_colors,
+        plot_tsne(tsne_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
                   feature_target_dir + classification_out_subdir + tsne_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
         # plot_umap(umap_embedding, np.where(classification_targets == 0, "dodgerblue", "tab:orange"),
         #           feature_target_dir + classification_out_subdir + umap_subdir + run_ident + "_after_RF", legends=["THD", "SQP"])
@@ -264,7 +264,7 @@ if __name__ == "__main__":
             select_features_permutation_importance(features, regression_targets, feature_names=feature_names,
                                                    feature_groups=feature_groups, run_ident=run_ident,
                                                    cache_dir=cache_dir, permutation_importance_subdir=regression_permutation_importances_cache_subdir,
-                                                   init_run=True, maximum_retained_features=10)
+                                                   init_run=False, maximum_retained_features=10)
         print(selected_feature_names)
 
         # principalComponents, explained_variance = get_pca(features=selected_features)

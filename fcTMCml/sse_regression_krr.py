@@ -34,7 +34,7 @@ def k_folds(clf, X, y, return_clf=False, feature_names=None, feature_groups=None
         *_, indices = select_features_permutation_importance(
             X_train, y_train, run_ident=f"{run_ident}_fold_{k}", cache_dir=cache_dir,
             permutation_importance_subdir="regression_permutation_importances_mean/",
-            feature_names=feature_names, feature_groups=feature_groups, init_run=True,
+            feature_names=feature_names, feature_groups=feature_groups, init_run=False,
             maximum_retained_features=10
         )
         X_train, X_test = X_train[:, indices], X_test[:, indices]

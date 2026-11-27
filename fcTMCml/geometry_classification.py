@@ -108,7 +108,7 @@ def k_folds(model, optimize,
         *_, indices = select_features_permutation_importance(X_train, y_train, run_ident=f"{run_ident}_fold_{k}",
                                                              cache_dir=cache_dir,
                                                              permutation_importance_subdir="classification_permutation_importances_mean/",
-                                                             feature_names=feature_names, feature_groups=feature_groups, init_run=True,
+                                                             feature_names=feature_names, feature_groups=feature_groups, init_run=False,
                                                              maximum_retained_features=10)
         hyperparams = tune(optimize, X_train_plain[:, indices], y_train_plain, groups[train_index])
         hyperparams_per_fold.append(hyperparams)
