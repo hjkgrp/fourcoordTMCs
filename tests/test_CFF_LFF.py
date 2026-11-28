@@ -44,10 +44,10 @@ def test_CFF_energy_features():
     assert abs(cff.calculate_enes(cff.occ[0], cff.geometry_diff_of_quanta_values["tetrahedral"]) - (-3.56)) <= EPS
     cff = CrystalFieldFeatures("ni", 2, 3)
     cff.occupy_d_orbitals()
-    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-14.56)) <= EPS
+    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-8.36)) <= EPS
     cff = CrystalFieldFeatures("mn", 3, 5)
     cff.occupy_d_orbitals()
-    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-12.28)) <= EPS
+    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-7.05)) <= EPS
     cff = CrystalFieldFeatures("cr", 3, 2)
     cff.occupy_d_orbitals()
     assert abs(cff.calculate_enes(cff.occ[0], cff.geometry_diff_of_quanta_values["tetrahedral"]) - (-8.01)) <= EPS
@@ -56,15 +56,15 @@ def test_CFF_energy_features():
     assert abs(cff.calculate_enes(cff.occ[0], cff.geometry_diff_of_quanta_values["tetrahedral"]) - (-7.12)) <= EPS
     cff = CrystalFieldFeatures("ni", 2, 1)
     cff.occupy_d_orbitals()
-    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-24.56)) <= EPS
+    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-14.1)) <= EPS
     cff = CrystalFieldFeatures("cr", 2, 1)
     cff.occupy_d_orbitals()
-    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-20.56)) <= EPS
+    assert abs(cff.calculate_enes(cff.occ[1], cff.geometry_diff_of_quanta_values["square planar"]) - (-11.8)) <= EPS
 
 
 def test_energy_diff():
     cff = CrystalFieldFeatures("cr", 2, [1, 3])
-    assert abs(cff.get_energy_diff() - 9.02) <= EPS
+    assert abs(cff.get_energy_diff() - 0.63) <= EPS
     cff = CrystalFieldFeatures("cr", 2, [1, 3], geometryA="tetrahedral", geometryB="tetrahedral")
     assert abs(cff.get_energy_diff() + 4.449999) <= EPS
     cff = CrystalFieldFeatures("cr", 2, [1, 2], geometryA="tetrahedral", geometryB="tetrahedral")
@@ -72,9 +72,9 @@ def test_energy_diff():
     cff = CrystalFieldFeatures("fe", 2, [1, 2], geometryA="tetrahedral", geometryB="tetrahedral")
     assert abs(cff.get_energy_diff() - 1.78) <= EPS
     cff = CrystalFieldFeatures("fe", 2, [1, 2], geometryA="square planar", geometryB="tetrahedral")
-    assert abs(cff.get_energy_diff() + 20.22) <= EPS
+    assert abs(cff.get_energy_diff() + 7.82) <= EPS
     cff = CrystalFieldFeatures("fe", 2, [1, 2], geometryA="square planar", geometryB="square planar")
-    assert abs(cff.get_energy_diff() + 4.28) <= EPS
+    assert abs(cff.get_energy_diff() + 2.46) <= EPS
 
 
 def test_LFF_lambda_param():

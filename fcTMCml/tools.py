@@ -30,10 +30,7 @@ from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 from sklearn.neighbors import KNeighborsClassifier
 from umap import UMAP
-from sklearn.model_selection import LearningCurveDisplay, ShuffleSplit
-
-
-from sklearn.metrics import auc
+from sklearn.model_selection import LearningCurveDisplay, GroupShuffleSplit
 
 import matplotlib.pyplot as plt
 from matplotlib import cm, colors
@@ -62,7 +59,7 @@ def make_dir(path: str) -> None:
 
 def unpack_tar(path: str) -> None:
     if not os.path.exists(path):
-        os.system("tar -xcvf " + path + ".tar.gz")
+        os.system("tar -xvf " + path + ".tar.gz")
 
 
 def remove_dir(path: str) -> None:
@@ -272,13 +269,11 @@ def plot_AUC(fig, ax, tprs, aucs, mean_fpr, filename):
 
     mean_tpr = np.mean(tprs, axis=0)
     mean_tpr[-1] = 1.0
-    mean_auc = auc(mean_fpr, mean_tpr)
-    # std_auc = np.std(aucs)
     ax.plot(
         mean_fpr,
         mean_tpr,
         color="b",
-        label=fr"$\mu$(ROC$_i$) (AUC = {mean_auc:.2f})",
+        label=fr"$\mu$(ROC$_i$) (AUC = {np.mean(aucs):.2f} $\pm$ {np.std(aucs):.2f})",
         lw=2,
         alpha=0.8,
     )
@@ -308,8 +303,8 @@ def plot_AUC(fig, ax, tprs, aucs, mean_fpr, filename):
     del handles[1]
     ax.legend(handles, legends , loc="lower center")
 
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
+    ax.set_xlabel("False Positive Rate", fontsize=20)
+    ax.set_ylabel("True Positive Rate", fontsize=20)
     ax.tick_params(direction="in")
 
     ax2 = ax.secondary_xaxis('top')
@@ -335,8 +330,9 @@ def plot_classifier_probabilities(probs, probs_ref, filename, clasifier_name):
     probs_ref_sqp += np.random.uniform(-0.5, 0.5, size=probs_ref_sqp.shape)
     ax.scatter(probs_ref_thd, probs_thd, edgecolors='none', alpha=0.6, c="dodgerblue")
     ax.scatter(probs_ref_sqp, probs_sqp, edgecolors='none', alpha=0.6, c="tab:orange")
-    ax.set_xticks([0, 1], ["THD", "SQP"])
-    ax.set_ylabel(f"{clasifier_name} probabilities")
+    ax.set_xticks([0, 1], ["THD", "SQP"], fontsize=20)
+    ax.axhline(0.5, color="k", ls="--", lw=2)
+    ax.set_ylabel(f"{clasifier_name} probabilities", fontsize=20)
     ax.tick_params(direction="in")
 
     ax2 = ax.secondary_xaxis('top')
@@ -374,19 +370,22 @@ def plot_confusion_matrix(confusion_matrix: np.ndarray, filename: str):
     plt.close()
 
 
-def plot_learning_curve(X: np.ndarray, y: np.ndarray, estimator, filename: str, clf_name: str):
+def plot_learning_curve(X: np.ndarray, y: np.ndarray, estimator, filename: str, clf_name: str, groups: list):
     fig, ax = plt.subplots(figsize=(5, 6))
     params = {
         "X": X,
         "y": y,
+        "groups": groups,
         "train_sizes": np.linspace(0.1, 1.0, 5),
-        "cv": ShuffleSplit(n_splits=50, test_size=0.1, random_state=0),
+        "cv": GroupShuffleSplit(n_splits=50, test_size=0.2, random_state=0),
+        "shuffle": True,
         "score_type": "both",
         "n_jobs": 4,
         "line_kw": {"marker": "o", "color" : "green"},
         "fill_between_kw": {"color" : "green", "edgecolor" : "none"},
         "std_display_style": "fill_between",
-        "score_name": "Accuracy",
+        "score_name": "Balanced Accuracy",
+        "scoring": "balanced_accuracy",
         "random_state": 128,
     }
 
@@ -396,20 +395,14 @@ def plot_learning_curve(X: np.ndarray, y: np.ndarray, estimator, filename: str, 
     ax.tick_params(direction="in")
     ax2 = ax.secondary_xaxis('top')
     ax2.tick_params(axis='x', which='both', direction='in', labeltop=False)
-    ax2.set_xticks(ax.get_xticks(), labels=[])
     ax3 = ax.secondary_yaxis('right')
     ax3.tick_params(axis='y', which='both', direction='in', labelright=False)
-    ax2.set_yticks(ax.get_yticks(), labels=[])
-    ax.set_ylim(0.65, 1.015)
+    ax.set_ylim(0.45, 1.015)
+    ax.axhline(0.5, color="grey", ls="--", lw=1)
     ax.lines[0].set_color("blue")
-    ax.lines[0].set_linewidth(3)
-    ax.lines[1].set_linewidth(3)
     ax.collections[0].set_color("blue")
     ax.collections[0].set_edgecolor(None)
-    ax.set_xlabel("Iterations", fontsize=18)
-    ax.set_ylabel("MAE / kcal mol$^{-1}$", fontsize=18)
-    leg = ax.get_legend()
-    leg.legendHandles[0].set_color('blue')
+    ax.get_legend().legend_handles[0].set_color("blue")
     fig.savefig(filename, dpi=300, bbox_inches="tight")
     plt.close()
 
@@ -453,8 +446,8 @@ def plot_learning_curve_NN(train_loss, val_loss, filename, sqrt: bool = False):
         val_loss = np.sqrt(val_loss)
     ax.plot(epoch, train_loss, c="tab:blue", label="Training", lw=4)
     ax.plot(epoch, val_loss, c="tab:orange", label="Validation", lw=4)
-    ax.set_xlabel("Iterations", fontsize=18)
-    ax.set_ylabel("MAE", fontsize=18)
+    ax.set_xlabel("Epochs", fontsize=18)
+    ax.set_ylabel("RMSE" if sqrt else "MAE", fontsize=18)
     ax.tick_params(direction="in")
     ax.legend()
 
@@ -464,6 +457,21 @@ def plot_learning_curve_NN(train_loss, val_loss, filename, sqrt: bool = False):
     ax3.tick_params(axis='y', which='both', direction='in', labelright=False)
     fig.savefig(filename, dpi=300, bbox_inches="tight")
     plt.close()
+
+
+def get_feature_class(name: str, feature_classes: dict):
+    """pie-chart class of a feature: MCDLF/CFF names from feature_classes, RACs by coordination sphere."""
+    if "-" not in name:
+        if name == "GG":
+            return "Metal"
+        if name.startswith("LD"):
+            return "Ligand"
+        return next(c for c, members in feature_classes.items() if name in members)
+    start, _, depth, _ = name.split("-")
+    start = start.replace("D_", "")
+    if start == "f":
+        return "Global"
+    return ["Metal", "1st", "2nd", "3rd"][min(int(depth) + (start == "lc"), 3)]
 
 
 def add_feature_inportance_pie_to_plot(ax, importances, feature_names, run_ident, path="results/feature_importance_analysis/"):
@@ -486,15 +494,6 @@ def add_feature_inportance_pie_to_plot(ax, importances, feature_names, run_ident
                        "Global" : ['f-chi-0-ax1', 'f-chi-0-ax2', 'f-chi-0-ax3', 'f-chi-0-ax4',
                                    'f-Z-1-all', 'f-Z-1-ax1' 'f-Z-1-ax2' 'f-Z-1-ax3' 'f-Z-1-ax4']
                        }
-    """
-    blues:  ['#f7fbff', '#ecf4fb', '#e1edf8', '#d6e6f4', '#ccdff1', '#bdd7ec', '#abd0e6', '#99c7e0', '#82bbdb', '#6aaed6', '#58a1cf', '#4695c8', '#3787c0',
-             '#2979b9', '#1b69af', '#105ba4', '#084d96', '#083e81', '#08306b']
-    greens:  ['#f7fcf5', '#ebf7e7', '#dbf1d6', '#c7e9c0', '#aedea7', '#92d28f', '#73c476', '#52b365', '#37a055', '#228a44', '#0b7734', '#005f26', '#00441b']
-    oranges:  ['#fff5eb', '#fee8d2', '#fdd5ad', '#fdb97d', '#fd9c51', '#f87d29', '#e95e0d', '#cd4401', '#a13403', '#7f2704']
-    reds:  ['#fff5f0', '#fee3d6', '#fcc4ad', '#fca082', '#fb7c5c', '#f6553c', '#e32f27', '#c2161b', '#9d0d14', '#67000d']
-    greys:  ['#ffffff', '#f9f9f9', '#f4f4f4', '#ededed', '#e4e4e4', '#dcdcdc', '#d1d1d1', '#c6c6c6', '#bbbbbb', '#adadad', '#9e9e9e', '#8f8f8f', '#828282',
-             '#757575', '#686868', '#5c5c5c', '#4d4d4d', '#3c3c3c', '#2b2b2b', '#1c1c1c', '#0e0e0e', '#000000']
-    """
     inner_chart_colors = {"Global" : {"S" : "#BABABA", "Z" : "#D1D1D1", "chi" : "#DDDDDD", "ox" : "#F4F4F4"},
                           "Counts" : {'#B': '#ffffff', '#C': '#f9f9f9', '#N': '#f4f4f4', '#O': '#ededed', '#F': '#e4e4e4',
                                       '#P': '#dcdcdc', '#S': '#d1d1d1', '#Cl': '#c6c6c6', '#Br': '#bbbbbb', '#I': '#adadad',
@@ -563,11 +562,10 @@ def add_feature_inportance_pie_to_plot(ax, importances, feature_names, run_ident
     assert len(importances) == len(feature_names)
     print("feature names", feature_names)
     for i, feature_name in enumerate(feature_names):
-        for class_i in feature_classes:
-            if feature_name in feature_classes[class_i]:
-                split = feature_name.split('-')
-                feature_name = feature_name if len(split) < 2 else split[1]
-                vals[class_i][feature_name] += importances[i]
+        class_i = get_feature_class(feature_name, feature_classes)
+        key = feature_name.split("-")[1] if "-" in feature_name else ("LD" if feature_name.startswith("LD") else feature_name)
+        vals[class_i][key] = vals[class_i].get(key, 0) + importances[i]
+        inner_chart_colors[class_i].setdefault(key, outer_chart_colors[class_i])
     # remove zero valued feature names
     vals_cleaned = {'Metal': {}, 'Ligand': {}, 'Counts': {}, '1st' : {}, '2nd' : {}, '3rd' : {}, 'Global' : {}}
     for key in vals:
@@ -596,7 +594,7 @@ def add_feature_inportance_pie_to_plot(ax, importances, feature_names, run_ident
             outer_values[-1] += vals[class_i][feature_name]
             inner_values += [vals[class_i][feature_name]]
             inner_colors += [inner_chart_colors[class_i][feature_name]]
-            inner_names += [feature_name if feature_name not in ["chi"] else r"$\chi$"]
+            inner_names += [{"chi": r"$\chi$", "delE": r"$\Delta E$"}.get(feature_name, feature_name)]
     print(outer_names)
     print(inner_names)
 
@@ -622,19 +620,6 @@ def add_feature_inportance_pie_to_plot(ax, importances, feature_names, run_ident
         if x < 0:
             angle -= 180
             ha = "left"
-        # if val < 0.05:
-        #     ang = (w.theta2 - w.theta1) / 2. + w.theta1
-        #     y = np.sin(np.deg2rad(ang))
-        #     x = np.cos(np.deg2rad(ang))
-        #     horizontalalignment = {-1: "right", 1: "left"}[int(np.sign(x))]
-        #     connectionstyle = f"angle,angleA=0,angleB={ang}"
-        #     bbox_props = dict(boxstyle="square,pad=0.3", fc=c, ec=c, lw=0.72)
-        #     kw = dict(arrowprops=dict(arrowstyle="-", color=c, linewidth=2),
-        #               bbox=bbox_props, zorder=1, va="center")
-        #     kw["arrowprops"].update({"connectionstyle": connectionstyle})
-        #     ax.annotate(label, xy=(x, y), xytext=(text_xscale * x, text_yscale * y),
-        #                 horizontalalignment=horizontalalignment, **kw)
-        # else:
         print("adding label: ", label)
         ax.annotate(label, xy=(x, y), rotation=angle, ha=ha, va="center", rotation_mode="anchor", size=8)
     for val, c, label, t, w in zip(outer_values_norm, outer_colors, outer_names, outer_pie[1], outer_pie[0]):

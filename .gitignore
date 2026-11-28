@@ -9,6 +9,8 @@ __pycache__/
 *.npy
 *.pkl
 *.csv
+*.txt
+.venv-bump/
 .DS_Store
 
 !tests/testresources/tetrahedral_racs/*npy
@@ -17,6 +19,7 @@ __pycache__/
 *.so
 
 _* 
+data/
 # Distribution / packaging
 .Python
 build/

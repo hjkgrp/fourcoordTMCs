@@ -256,3 +256,38 @@ valine:valine.mol,Val,3,build functionalize aminoacid,BA,0
 valineB:valine.mol,Val,3 17,build functionalize aminoacid,BA,0
 water:water.mol,wat,0,build small,BA,0
 x:x.mol,x,0,all small,N,0
+butenylnitrobenzimidazole:butenylnitrobenzimidazole.mol2,bnbim,2,build small,N,0
+benzotriazole:benzotriazole.mol2,hbta,0,build small,N,0
+ptbu3:ptbu3.mol2,ptbu3,12,build small,N,0
+bisdmpzmethylaniline:bisdmpzmethylaniline.mol2,bdmpza,9 17,build bidentate,N,0
+tbudimethylacetophenone:tbudimethylacetophenone.mol2,tbdmacp,0,build small,N,0
+2-picoline:2-picoline.mol2,2pic,0,build small,N,0
+hdabco:hdabco.mol2,hdabco,6,build small,N,1
+ditolylformamidine:ditolylformamidine.mol2,dtfa,0,build small,N,0
+tempolate:tempolate.mol2,tempo,0,build small,N,-1
+tempoh:tempoh.mol2,tempoh,0,build small,N,0
+ethylpiperazinium:ethylpiperazinium.mol2,hetpip,0,build small,N,1
+bisbenzimidazolylmethylpropane:bisbenzimidazolylmethylpropane.mol2,bbimmp,3 26,build bidentate,N,0
+methylthiopropylammonium:methylthiopropylammonium.mol2,mtpa,0,build small,N,1
+tmidpi:tmidpi.mol2,tmidpi,7 8,build bidentate,N,-1
+picolylmethylimidazolium:picolylmethylimidazolium.mol2,picmim,0,build small,N,1
+ptaoxide:ptaoxide.mol2,ptao,1,build small,N,0
+tmu:tmu.mol2,tmu,0,build small,N,0
+phse:phse.mol2,phse,0,build small,N,-1
+dmabmethylsilanol:dmabmethylsilanol.mol2,dmabsi,2 3,build bidentate,N,0
+osime3:osime3.mol2,otms,1,build small,N,-1
+isopropylsalicylaldimine:isopropylsalicylaldimine.mol2,ipsal,12,build small,N,0
+pet3:pet3.mol2,pet3,0,build small,N,0
+xylyldithiolate:xylyldithiolate.mol2,xydt,0 1,build bidentate,N,-2
+asph3:asph3.mol2,asph3,0,build small,N,0
+biscinnamylidenepropanediamine:biscinnamylidenepropanediamine.mol2,bcinpn,0 1,build bidentate,N,0
+tmtu:tmtu.mol2,tmtu,0,build small,N,0
+bisdmpzpropane:bisdmpzpropane.mol2,bdmpzp,0 1,build bidentate,N,0
+quinoline:quinoline.mol2,quin,0,build small,N,0
+phenyltetrazolylthiomethylpyridine:phenyltetrazolylthiomethylpyridine.mol2,ptzmpy,1 2,build bidentate,N,0
+ethylpyridyldiphenylphosphinothioicamide:ethylpyridyldiphenylphosphinothioicamide.mol2,epdppta,1 2,build bidentate,N,0
+opph2me:opph2me.mol2,opph2me,1,build small,N,0
+styrylbenzoxazole:styrylbenzoxazole.mol2,stbox,0,build small,N,0
+2-aminopyridine:2-aminopyridine.mol2,2ampy,0,build small,N,0
+hquinine:hquinine.mol2,hquin,12,build small,N,1
+et3pnsime3:et3pnsime3.mol2,et3pnsi,2,build small,N,0

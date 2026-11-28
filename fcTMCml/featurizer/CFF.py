@@ -52,7 +52,7 @@ class CrystalFieldFeatures():
         # define geometry based differential of quanta energy schemes
         self.geometry_diff_of_quanta_values = {
             "tetrahedral" : np.array([-2.67, -2.67, 1.78, 1.78, 1.78]),
-            "square planar" : np.array([-5.14, -5.14, -4.28, 2.28, 12.28])
+            "square planar" : np.array([-2.95, -2.95, -2.46, 1.31, 7.05])  # np.array([-5.14, -5.14, -4.28, 2.28, 12.28])
         }
 
     def calculate_enes(self, occ, dqs):
@@ -97,21 +97,21 @@ class CrystalFieldFeatures():
         return guess
 
     def get_classifier_features(self, additional_featurizer: list = []) -> list:
-        feature_array = [self.get_energy_diff(), self.get_geometry_guess()]
+        feature_array = [self.get_energy_diff()]
         for featurizer in additional_featurizer:
             feature_array += featurizer.get_classifier_features()
         return feature_array
 
     def get_classifier_feature_names(self, additional_featurizer: list = []) -> list:
-        feature_names = ['delE', 'GG']
+        feature_names = ['delE']
         for featurizer in additional_featurizer:
             feature_names += featurizer.get_classifier_feature_names()
         return feature_names
 
     def get_classifier_feature_groups(self, additional_featurizer: list = [], start: int = 0) -> list:
-        feature_names = [start, start + 1]
+        feature_names = [start]
         for featurizer in additional_featurizer:
-            feature_names += featurizer.get_classifier_feature_names(start=start + 2)
+            feature_names += featurizer.get_classifier_feature_groups(start=start + 1)
         return feature_names
 
     def get_regression_features(self, additional_featurizer: list = []) -> list:

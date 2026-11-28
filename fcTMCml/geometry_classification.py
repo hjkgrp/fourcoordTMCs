@@ -2,41 +2,80 @@ import shap
 import numpy as np
 import pandas as pd
 import pickle as pkl
+import matplotlib.pyplot as plt
 
 from sklearn.linear_model import RidgeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GridSearchCV
-from sklearn.model_selection import KFold
-from sklearn.base import clone
+from sklearn.model_selection import KFold, GroupKFold, GroupShuffleSplit
 from sklearn import metrics
-from sklearn.model_selection import train_test_split
-from sklearn.base import ClassifierMixin
 
 from hyperopt import hp, tpe, fmin, Trials
 from functools import partial
 
+from imblearn.over_sampling import SMOTE
+from imblearn.pipeline import Pipeline
+from fcTMCml.feature_selection import select_features_permutation_importance
 
-from fcTMCml.constants import feature_target_dir, SHAP_directory
-from fcTMCml.tools import load_features, plot_confusion_matrix
+from fcTMCml.constants import feature_target_dir, SHAP_directory, cache_dir
+from fcTMCml.tools import load_features, plot_confusion_matrix, make_dir, plot_AUC, plot_classifier_probabilities, plot_learning_curve
 
 from os import path, environ
 from collections import Counter
 
 
-def k_folds(clf: ClassifierMixin,
-            X: np.array, y: np.array, target_names: np.array,
-            return_clf: bool = False):
+def complex_groups(target_names: np.array) -> np.array:
+    """HS and LS structures of the same complex (same metal, oxidation state and ligands) form one group"""
+    return np.array([name.split("_spin_")[0] + name.split("_ligstr_")[1] for name in target_names])
+
+
+def ligand_splits(target_names: np.array, n_splits: int = 5, seed: int = 128) -> list:
     """
-    K-Fold cross validation for a Classifier Model
+    Ligand-stratified splits: the ligands are distributed over n_splits groups; for each group, the test fold
+    contains all structures with at least one ligand of the group and the training fold all structures without
+    any of these ligands. Structures with ligands of several groups appear in several test folds.
+    """
+    ligands = [set(name.split("_ligstr_")[1].split("_")) for name in target_names]
+    order = np.random.default_rng(seed).permutation(sorted(set().union(*ligands)))
+    splits = []
+    for k in range(n_splits):
+        held_out = set(order[k::n_splits])
+        test = np.array([i for i, ligs in enumerate(ligands) if ligs & held_out])
+        train = np.array([i for i, ligs in enumerate(ligands) if not ligs & held_out])
+        splits.append((train, test))
+    return splits
+
+
+def tune(optimize, X: np.array, y: np.array, groups: np.array) -> dict:
+    """
+    Hyperparameter optimization on an inner 80/20 split of the (non-oversampled) training data, grouped by complex.
+    SMOTE is applied to the inner training part only, the inner validation part contains real structures only.
+    """
+    inner_train, inner_val = next(GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=128).split(X, y, groups))
+    X_inner, y_inner = SMOTE(sampling_strategy=1, random_state=128, k_neighbors=5).fit_resample(X[inner_train], y[inner_train])
+    return optimize(X_inner, X[inner_val], y_inner, y[inner_val])
+
+
+def k_folds(model, optimize,
+            X: np.array, y: np.array, target_names: np.array, splits: list,
+            return_clf: bool = False, feature_names=None,
+            feature_groups=None, run_ident=""):
+    """
+    Nested K-Fold cross validation for a Classifier Model: per outer training fold SMOTE, feature selection
+    and hyperparameter optimization (inner split); scores on the original (non-oversampled) outer test fold
 
     Parameters:
     -----------
-    clf: ClassifierMixin
-        the classifier model to run
+    model: class
+        RidgeClassifier or RandomForestClassifier
+    optimize: function
+        hyperparameter optimization (rc_optimization or rfc_optimization)
     X: np.array
         feature vector
     y: np.array
         one-hot encoded target vector
+    splits: list
+        (train_index, test_index) of the outer folds
     return_clf: bool
         if True the classifier will be returnee along with k-fold scores
 
@@ -50,43 +89,70 @@ def k_folds(clf: ClassifierMixin,
     clf: ClassifierMixin
         only if return_clf is set to true
     """
-    kf = KFold(n_splits=10, shuffle=True, random_state=128)
-    kf.get_n_splits(X)
+    groups = complex_groups(target_names)
     accuracy_score = []
     ppvs = []
     sensitivities = []
     f_scores = []
+    balanced_accuracies = []
     failed_names_positives = []
     failed_names_negatives = []
     conf_mat = np.zeros((2, 2))
-    for train_index, test_index in kf.split(X):
-        X_train, X_test = X[train_index], X[test_index]
-        y_train, y_test = y[train_index], y[test_index]
+    hyperparams_per_fold = []
+    for k, (train_index, test_index) in enumerate(splits):
+        X_train_plain, X_test = X[train_index], X[test_index]
+        y_train_plain, y_test = y[train_index], y[test_index]
         current_target_names = target_names[test_index]
-        clf = clone(clf)
+        X_train, y_train = SMOTE(sampling_strategy=1,
+                                 random_state=128, k_neighbors=5).fit_resample(X_train_plain, y_train_plain)
+        *_, indices = select_features_permutation_importance(X_train, y_train, run_ident=f"{run_ident}_fold_{k}",
+                                                             cache_dir=cache_dir,
+                                                             permutation_importance_subdir="classification_permutation_importances_mean/",
+                                                             feature_names=feature_names, feature_groups=feature_groups, init_run=False,
+                                                             maximum_retained_features=10)
+        hyperparams = tune(optimize, X_train_plain[:, indices], y_train_plain, groups[train_index])
+        hyperparams_per_fold.append(hyperparams)
+        X_train, X_test = X_train[:, indices], X_test[:, indices]
+        clf = model(**hyperparams, random_state=128)
         # verify that the splits are equally distributed among the classes
         # print(np.count_nonzero(y_train), " / ", y_train.shape[0], " square_planar / total datapoints in training set")
         # print(np.count_nonzero(y_test), " / ", y_test.shape[0], " square_planar / total datapoints in testing set")
         clf.fit(X_train, y_train)
         pred = clf.predict(X_test)
+        if hasattr(clf, "predict_proba"):
+            proba = clf.predict_proba(X_test)[:, 1]
+            fpr, tpr, _ = metrics.roc_curve(y_test, proba)
+            data = roc_data.setdefault(run_ident, {"fpr": [], "tpr": [], "tprs": [], "aucs": [], "probs": [], "refs": []})
+            data["fpr"].append(fpr)
+            data["tpr"].append(tpr)
+            data["tprs"].append(np.interp(np.linspace(0, 1, 100), fpr, tpr))
+            data["tprs"][-1][0] = 0.0
+            data["aucs"].append(metrics.auc(fpr, tpr))
+            data["probs"] += list(proba)
+            data["refs"] += list(y_test)
         score = metrics.accuracy_score(y_test, pred)
         ppv = metrics.precision_score(y_test, pred)
         sensitivity = metrics.recall_score(y_test, pred)
         f_score = metrics.f1_score(y_test, pred)
+        balanced_accuracy = metrics.balanced_accuracy_score(y_test, pred)
         conf_mat += metrics.confusion_matrix(y_test, pred)
         accuracy_score += [score]
         ppvs += [ppv]
         sensitivities += [sensitivity]
         f_scores += [f_score]
+        balanced_accuracies += [balanced_accuracy]
         failed_mask_negatives = list(y_test[y_test == 0] != pred[y_test == 0])
         failed_mask_positives = list(y_test[y_test == 1] != pred[y_test == 1])
         failed_names_positives += list(current_target_names[y_test == 1][failed_mask_positives])
         failed_names_negatives += list(current_target_names[y_test == 0][failed_mask_negatives])
+    stds = {"score": np.std(accuracy_score), "ppv": np.std(ppvs), "sensitivity": np.std(sensitivities), "f_score": np.std(f_scores),
+            "balanced_accuracy": np.std(balanced_accuracies)}
+    print(run_ident, "hyperparameters per fold:", hyperparams_per_fold)
     if return_clf:
         return np.average(accuracy_score), np.average(ppvs), np.average(sensitivities), np.average(f_scores), conf_mat, failed_names_negatives, \
-            failed_names_positives, clf
+            failed_names_positives, np.average(balanced_accuracies), stds, clf
     return np.average(accuracy_score), np.average(ppvs), np.average(sensitivities), np.average(f_scores), conf_mat, failed_names_negatives, \
-        failed_names_positives
+        failed_names_positives, np.average(balanced_accuracies), stds
 
 
 def grid_search_rfc(X: np.array, y: np.array):
@@ -286,84 +352,125 @@ def rc_optimization(X_train: np.array, X_val: np.array,
     return best
 
 
+def print_table(acc_dict: dict, title: str):
+    header = f"{'Feature set':<14} {'Model':<6} {'Accuracy':>15} {'Bal. accuracy':>15} {'Precision':>15} {'Sensitivity':>15} {'F1':>15}"
+    print(f"\n{title} (mean ± std over folds)")
+    print(header)
+    print("-" * len(header))
+    for key, res in acc_dict.items():
+        feature_set = key.split(" ")[0].replace("_classification", "").replace("_cff", " + CFF").replace("RAC", "RACs")
+        model = key.split(" ")[1]
+        s = res["stds"]
+        print(f"{feature_set:<14} {model:<6} "
+              f"{res['score']:>8.2f} ± {s['score']:.2f} "
+              f"{res['balanced_accuracy']:>8.2f} ± {s['balanced_accuracy']:.2f} "
+              f"{res['ppv']:>8.2f} ± {s['ppv']:.2f} "
+              f"{res['sensitivity']:>8.2f} ± {s['sensitivity']:.2f} "
+              f"{res['f_score']:>8.2f} ± {s['f_score']:.2f}")
+
+
 classification_in_subdir = "classification_rff_selection/"
 
+# selected feature names of the global selection (feature_selection.py); used for SHAP, pies and learning curves only
+_, feature_dict, feature_names_dict = load_features(feature_target_dir, classification_in_subdir, "classification")
 
-classification_targets, feature_dict, feature_names_dict = load_features(feature_target_dir, classification_in_subdir, "classification")
+raw_classification_targets, raw_feature_dict, raw_feature_names_dict, raw_feature_groups_dict = load_features(feature_target_dir, "classification_raw/",
+                                                                                                              "classification", load_groups=True)
 
 target_names = np.load(path.join(feature_target_dir, "classification_raw", "classification_target_names.npy"))
-n_synthetic = len(classification_targets) - len(target_names)
-print(f"adding {n_synthetic} dummy labels")
+groups = complex_groups(target_names)
+grouped_splits = list(GroupKFold(n_splits=5).split(raw_classification_targets, raw_classification_targets, groups))
 
-# Extend the names array
-target_names = np.concatenate([target_names, ["dummy"] * n_synthetic])
-
+make_dir(cache_dir + "classification_permutation_importances_mean")
+make_dir("results/confusion_matrices")
+make_dir("results/classifier")
+make_dir(SHAP_directory)
 
 random_seed = 423890532
 environ['PYTHONHASHSEED'] = str(random_seed)
 np.random.seed(random_seed)
 
 acc_dict = {}
+roc_data = {}
 failed_names_dict = {}
 for run_ident in feature_dict:
-    X = feature_dict[run_ident]
     feature_names = feature_names_dict[run_ident]
-    y_truth = classification_targets
-    X_train, X_test, y_train, y_test = train_test_split(X, y_truth, test_size=0.2, random_state=128)
-
-    hyperparams = rc_optimization(X_train, X_test, y_train, y_test)
-    print(hyperparams)
-
-    clf = RidgeClassifier(**hyperparams, random_state=128)
-    avg_score, ppv, sensitivity, f_score, conf_mat, failed_names_negatives, failed_names_positives, clf = k_folds(clf, X, y_truth, target_names, True)
+    X_raw = raw_feature_dict[run_ident]
+    k_fold_params = dict(X=X_raw, y=raw_classification_targets, target_names=target_names, splits=grouped_splits,
+                         feature_names=raw_feature_names_dict[run_ident], feature_groups=raw_feature_groups_dict[run_ident],
+                         run_ident=run_ident, return_clf=True)
+    avg_score, ppv, sensitivity, f_score, conf_mat, failed_names_negatives, failed_names_positives, balanced_accuracies, stds, clf = \
+        k_folds(RidgeClassifier, rc_optimization, **k_fold_params)
     coeffs = clf.coef_
 
     print(run_ident + " RR (TPE): ", np.round(avg_score, 3), np.round(ppv, 2), np.round(sensitivity, 2), np.round(f_score, 2))
 
-    acc_dict[run_ident + " RR (TPE): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score, "coeffs": coeffs}
+    acc_dict[run_ident + " RR (TPE): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score,
+                                           "balanced_accuracy": balanced_accuracies, "coeffs": coeffs, "stds": stds}
     failed_names_dict["positives" + run_ident + " RR (TPE): "] = failed_names_positives
     failed_names_dict["negatives" + run_ident + " RR (TPE): "] = failed_names_negatives
-    hyperparams = rfc_optimization(X_train, X_test, y_train, y_test)
-    print(hyperparams)
 
-    clf = RandomForestClassifier(**hyperparams, random_state=128)
-    avg_score, ppv, sensitivity, f_score, conf_mat, failed_names_negatives, failed_names_positives, clf = k_folds(clf, X, y_truth, target_names, True)
+    avg_score, ppv, sensitivity, f_score, conf_mat, failed_names_negatives, failed_names_positives, balanced_accuracies, stds, clf = \
+        k_folds(RandomForestClassifier, rfc_optimization, **k_fold_params)
     coeffs = clf.feature_importances_
 
-    clf = RandomForestClassifier(**hyperparams, random_state=128)
-    X_train_df = pd.DataFrame(X_train, columns=feature_names)
-    X_test_df = pd.DataFrame(X_test, columns=feature_names)
+    # final model on the real structures with the globally selected features (feature_selection.py):
+    # learning curve and SHAP only, not used for the scores above
+    *_, selected = select_features_permutation_importance(X_raw, raw_classification_targets, run_ident=run_ident, cache_dir=cache_dir,
+                                                          permutation_importance_subdir="classification_permutation_importances_mean/",
+                                                          feature_names=raw_feature_names_dict[run_ident],
+                                                          feature_groups=raw_feature_groups_dict[run_ident], init_run=False)
+    X_selected = X_raw[:, selected]
+    hyperparams = tune(rfc_optimization, X_selected, raw_classification_targets, groups)
+    rfc_pipeline = Pipeline([("smote", SMOTE(sampling_strategy=1, random_state=128, k_neighbors=5)),
+                             ("rfc", RandomForestClassifier(**hyperparams, random_state=128))])
+    plot_learning_curve(X_selected, raw_classification_targets, rfc_pipeline,
+                        f"results/classifier/RFC_{run_ident}_learning_curve.pdf", "RFC", groups)
 
     ##########################################################
     # Confusion matrix visualization and SHAP export for RFC #
     ##########################################################
     plot_confusion_matrix(conf_mat, f"results/confusion_matrices/{run_ident}_confusion_matrix.pdf")
-    clf.fit(X_train_df, y_train)
-    X100 = shap.utils.sample(X_train_df, 100)
+    data = roc_data[run_ident]
+    fig, ax = plt.subplots()
+    for fpr, tpr in zip(data["fpr"], data["tpr"]):
+        ax.plot(fpr, tpr, lw=1, alpha=0.3, label="ROC fold")
+    plot_AUC(fig, ax, data["tprs"], data["aucs"], np.linspace(0, 1, 100), f"results/classifier/RFC_{run_ident}_auc.pdf")
+    plot_classifier_probabilities(data["probs"], data["refs"], f"results/classifier/RFC_{run_ident}_probs.pdf", "RFC")
+    print(run_ident, f"RFC AUC: {np.mean(data['aucs'])} pm {np.std(data['aucs'])}")
+
+    # SHAP: model trained on the oversampled training part, explained on real held-out structures only
+    shap_splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=128)
+    shap_train, shap_test = next(shap_splitter.split(X_selected, raw_classification_targets, groups))
+    smote = SMOTE(sampling_strategy=1, random_state=128, k_neighbors=5)
+    X_smote, y_smote = smote.fit_resample(X_selected[shap_train], raw_classification_targets[shap_train])
+    clf = RandomForestClassifier(**hyperparams, random_state=128)
+    clf.fit(pd.DataFrame(X_smote, columns=feature_names), y_smote)
+    X100 = shap.utils.sample(pd.DataFrame(X_selected[shap_train], columns=feature_names), 100)
     explainer = shap.Explainer(clf.predict_proba, X100)
-    shap_values = explainer(X_test_df)
+    shap_values = explainer(pd.DataFrame(X_selected[shap_test], columns=feature_names))
     with open(SHAP_directory + run_ident + "_RFC_shap_values.pkl", 'wb') as f:
-        shap_values = pkl.dump(shap_values, f)
+        pkl.dump(shap_values, f)
 
     print(run_ident + " RFC (TPE): ", np.round(avg_score, 3), np.round(ppv, 2), np.round(sensitivity, 2), np.round(f_score, 2))
 
-    acc_dict[run_ident + " RFC (TPE): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score, "coeffs": coeffs}
+    acc_dict[run_ident + " RFC (TPE): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score,
+                                            "balanced_accuracy": balanced_accuracies, "coeffs": coeffs, "stds": stds}
 
     failed_names_dict["positives" + run_ident + " RFC (TPE): "] = failed_names_positives
     failed_names_dict["negatives" + run_ident + " RFC (TPE): "] = failed_names_negatives
 
-    # GridSearch gives similar results but much slower
-
-    # hyperparams = grid_search_rfc(X, y_truth)
-    # print(hyperparams)
-
-    # clf = RandomForestClassifier(**hyperparams)
-    # avg_score, ppv, sensitivity, f_score, clf = k_folds(clf, X, y_truth, True)
-    # coeffs = clf.feature_importances_
-
-    # print(run_ident + " RFC (GS): ", np.round(avg_score, 3), np.round(ppv, 2), np.round(sensitivity, 2), np.round(f_score, 2))
-
-    # acc_dict[run_ident + " RFC (GS): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score, "coeffs": coeffs}
+# ligand-stratified CV (RFC): every test structure contains at least one ligand that is not in the training fold
+ligand_acc_dict = {}
+for run_ident in feature_dict:
+    avg_score, ppv, sensitivity, f_score, conf_mat, _, _, balanced_accuracies, stds = \
+        k_folds(RandomForestClassifier, rfc_optimization, raw_feature_dict[run_ident], raw_classification_targets, target_names,
+                ligand_splits(target_names), feature_names=raw_feature_names_dict[run_ident],
+                feature_groups=raw_feature_groups_dict[run_ident], run_ident=run_ident + "_ligand")
+    ligand_acc_dict[run_ident + " RFC (TPE): "] = {"score": avg_score, "ppv": ppv, "sensitivity": sensitivity, "f_score": f_score,
+                                                   "balanced_accuracy": balanced_accuracies, "stds": stds}
+    print(run_ident, f"RFC ligand-split AUC: {np.mean(roc_data[run_ident + '_ligand']['aucs'])} pm "
+          f"{np.std(roc_data[run_ident + '_ligand']['aucs'])}")
 
 # analyse failed names dict
 print("Analysis for tetrahedrals")
@@ -421,11 +528,5 @@ print("rarest ligands: ", rarest_ligands)
 print("common metals: ", common_metals)
 print("common ligands: ", common_ligands)
 
-
-print("Feature Set, ML Model, Average Score (K-Fold), PPV, Sensitivity, F_score")
-for key in acc_dict:
-    print(", ".join(key.split(" ")[:-2]), ' ,',
-          np.round(acc_dict[key]['score'], 3), ' ,',
-          np.round(acc_dict[key]['ppv'], 3), ' ,',
-          np.round(acc_dict[key]['sensitivity'], 3), ' ,',
-          np.round(acc_dict[key]['f_score'], 3))
+print_table(acc_dict, "Nested 5-fold CV grouped by complex")
+print_table(ligand_acc_dict, "Ligand-stratified 5-fold CV")
